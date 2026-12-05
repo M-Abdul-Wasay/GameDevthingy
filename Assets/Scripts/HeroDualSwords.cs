@@ -73,7 +73,6 @@ public class HeroDualSwords : MonoBehaviour
     TrailRenderer trailR, trailL;
     Quaternion curR = RestR, curL = RestL;
     float nextReady;
-    float shakeUntil, shakeLen = 0.2f;
 
     void Awake()
     {
@@ -103,7 +102,7 @@ public class HeroDualSwords : MonoBehaviour
 
     void Update()
     {
-        if (IsAttacking || Time.time < nextReady) return;
+        if (GameFeel.Paused || IsAttacking || Time.time < nextReady) return;
         if (hero != null && hero.isDead) return;
 
         bool pressed = Input.GetKeyDown(key) || (mouseButton >= 0 && Input.GetMouseButtonDown(mouseButton));
@@ -115,7 +114,6 @@ public class HeroDualSwords : MonoBehaviour
     IEnumerator Combo()
     {
         IsAttacking = true;
-        Debug.Log("HeroDualSwords: combo started", this);
         pivotR.gameObject.SetActive(true);
         pivotL.gameObject.SetActive(true);
 
@@ -183,7 +181,7 @@ public class HeroDualSwords : MonoBehaviour
         yield return StartCoroutine(Tween(toR, toL, strikeTime, 2.2f));
 
         DealDamage(dmg, rng, ang, big);
-        if (big) { shakeLen = 0.25f; shakeUntil = Time.time + shakeLen; }
+        GameFeel.Shake(big ? shakeAmount * 3f : shakeAmount * 0.6f);
 
         yield return new WaitForSeconds(holdTime);
         SetTrails(false, false);
@@ -210,8 +208,7 @@ public class HeroDualSwords : MonoBehaviour
         {
             if (e == null || e.IsDead) continue;
             if (!InCone(e.transform.position, rng + e.bodyRadius, ang)) continue;
-            e.TakeDamage(dmg);
-            Spark(e.transform.position + Vector3.up * 1.2f, big);
+            e.TakeDamage(dmg);   // GameFeel shows sparks, number, hit-stop
         }
 
         foreach (var m in FindObjectsOfType<MinionSkeleton>())
@@ -297,15 +294,8 @@ public class HeroDualSwords : MonoBehaviour
 
     void Spark(Vector3 pos, bool big)
     {
-        GameObject s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        s.name = "SwordSpark";
-        Destroy(s.GetComponent<Collider>());
-        s.transform.position = pos;
-        s.transform.localScale = Vector3.one * (big ? 0.8f : 0.4f);
-        var r = s.GetComponent<Renderer>();
-        r.material = Flat(new Color(trailColor.r, trailColor.g, trailColor.b, 0.9f));
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        Destroy(s, 0.12f);
+        GameFeel.Burst(pos, trailColor, big ? 26 : 12, big ? 7f : 5f, big ? 0.22f : 0.15f, 0.35f);
+        GameFeel.HitStop(big ? 0.08f : 0.04f);
     }
 
     // Runs after the body and the camera (execution order 2000)
@@ -313,16 +303,6 @@ public class HeroDualSwords : MonoBehaviour
     {
         PlaceSword(pivotR, handR, 1f, curR);
         PlaceSword(pivotL, handL, -1f, curL);
-
-        if (Time.time < shakeUntil)
-        {
-            Camera cam = Camera.main;
-            if (cam != null)
-            {
-                float fade = (shakeUntil - Time.time) / Mathf.Max(0.01f, shakeLen);
-                cam.transform.position += Random.insideUnitSphere * shakeAmount * fade;
-            }
-        }
     }
 
     void PlaceSword(Transform pivot, Transform hand, float side, Quaternion local)

@@ -79,6 +79,8 @@ public class ShadowHeroController : MonoBehaviour
 
     void Update()
     {
+        if (GameFeel.Paused) return;
+
         if (isDead)
         {
             if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.R))
@@ -201,18 +203,23 @@ public class ShadowHeroController : MonoBehaviour
             }
             else
             {
-                Debug.Log($"Fire charge cooling down: {fireTimer:F1}s");
+                fireDeniedFlash = 0.35f;   // HUD shakes the fire bar instead of logging
             }
         }
     }
 
+    readonly System.Collections.Generic.HashSet<MonoBehaviour> struckThisSwing = new System.Collections.Generic.HashSet<MonoBehaviour>();
+    float fireDeniedFlash;
+    float hudHealth = -1f, hudTrail = -1f;
+
     void PerformSwordAttack()
     {
         swordTimer = swordCooldown;
-        Debug.Log("Hero Sword Strike!");
 
         if (pAnim != null) pAnim.TriggerAttack();
 
+        // one hit per enemy per swing (an enemy with several colliders used to take damage several times)
+        struckThisSwing.Clear();
         Vector3 strikeCenter = transform.position + transform.forward * 1.2f + Vector3.up * 0.9f;
         Collider[] hits = Physics.OverlapSphere(strikeCenter, attackRange);
         foreach (var hit in hits)
@@ -220,19 +227,17 @@ public class ShadowHeroController : MonoBehaviour
             if (hit.CompareTag("Player") || hit.transform.IsChildOf(transform)) continue;
 
             ArcherAI archer = hit.GetComponentInParent<ArcherAI>();
-            if (archer != null)
+            if (archer != null && struckThisSwing.Add(archer))
             {
-                archer.TakeDamage(swordDamage); // 1 HP reduction
-                SpawnSwordHitSpark(hit.ClosestPoint(strikeCenter));
+                archer.TakeDamage(swordDamage); // 1 HP reduction (GameFeel shows the sparks)
                 essence += 5f;
                 if (essence > maxEssence) essence = maxEssence;
             }
 
             BossAI boss = hit.GetComponentInParent<BossAI>();
-            if (boss != null)
+            if (boss != null && struckThisSwing.Add(boss))
             {
-                boss.TakeDamage(swordDamage); // 1 HP reduction
-                SpawnSwordHitSpark(hit.ClosestPoint(strikeCenter));
+                boss.TakeDamage(swordDamage); // only wakes him; EnemyHealth takes the real damage
                 essence += 5f;
                 if (essence > maxEssence) essence = maxEssence;
             }
@@ -242,34 +247,14 @@ public class ShadowHeroController : MonoBehaviour
     void PerformFireAttack()
     {
         fireTimer = fireCooldown; // 5 seconds
-        Debug.Log("Hero Throws Fire Charge!");
 
         if (pAnim != null) pAnim.TriggerAttack();
+        GameFeel.Shake(0.08f);
 
         Vector3 origin = transform.position + Vector3.up * 1.2f + transform.forward * 0.8f;
         Vector3 dir = transform.forward;
 
         PlayerFireCharge.SpawnFireball(origin, dir, 22f, fireDamage); // 3 HP reduction
-    }
-
-    void SpawnSwordHitSpark(Vector3 pos)
-    {
-        GameObject spark = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        spark.name = "SwordSpark";
-        Destroy(spark.GetComponent<Collider>());
-        spark.transform.position = pos;
-        spark.transform.localScale = Vector3.one * 0.35f;
-
-        Shader sh = Shader.Find("Sprites/Default");
-        if (sh == null) sh = Shader.Find("Standard");
-
-        var rend = spark.GetComponent<Renderer>();
-        if (rend != null)
-        {
-            rend.material = new Material(sh) { color = new Color(0.3f, 0.9f, 1f, 0.9f) };
-            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        Destroy(spark, 0.15f);
     }
 
     void HandleFormSwitching()
@@ -318,7 +303,6 @@ public class ShadowHeroController : MonoBehaviour
         if (isDead) return;
 
         health -= amount;
-        Debug.Log($"Hero hit! Damage: {amount}. Health remaining: {health}/{maxHealth}");
 
         if (health <= 0f)
         {
@@ -354,7 +338,7 @@ public class ShadowHeroController : MonoBehaviour
 
     void RestartLevel()
     {
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        GameFeel.LoadScene(SceneManager.GetActiveScene().name);
     }
 
     // Procedural Floating Health Bar (Above Head - just like ArcherAI, NO numbers)
@@ -367,7 +351,7 @@ public class ShadowHeroController : MonoBehaviour
         GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
         Destroy(bg.GetComponent<Collider>());
         bg.transform.SetParent(hpBarRoot, false);
-        bg.transform.localScale = new Vector3(1.6f, 0.2f, 1f);
+        bg.transform.localScale = new Vector3(0.9f, 0.09f, 1f);
 
         Shader sh = Shader.Find("Sprites/Default");
         if (sh == null) sh = Shader.Find("Standard");
@@ -379,7 +363,7 @@ public class ShadowHeroController : MonoBehaviour
         Destroy(fg.GetComponent<Collider>());
         fg.transform.SetParent(hpBarRoot, false);
         fg.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-        fg.transform.localScale = new Vector3(1.56f, 0.16f, 1f);
+        fg.transform.localScale = new Vector3(0.87f, 0.06f, 1f);
 
         var fgRend = fg.GetComponent<Renderer>();
         if (fgRend != null) fgRend.material = new Material(sh) { color = new Color(0.15f, 0.85f, 0.4f) };
@@ -399,7 +383,7 @@ public class ShadowHeroController : MonoBehaviour
         if (hpBarForeground != null)
         {
             float pct = Mathf.Clamp01(health / maxHealth);
-            float fullWidth = 1.56f;
+            float fullWidth = 0.87f;
             hpBarForeground.localScale = new Vector3(fullWidth * pct, hpBarForeground.localScale.y, 1f);
             hpBarForeground.localPosition = new Vector3(-fullWidth * (1f - pct) * 0.5f, 0f, -0.01f);
         }
@@ -423,52 +407,128 @@ public class ShadowHeroController : MonoBehaviour
         return result;
     }
 
+    HealthSystem hudHealthSys;
+    bool hudChecked;
+    GUIStyle hudLabel, hudSmall, deadStyle, restartStyle;
+
+    static void HudFill(Rect r, Color c)
+    {
+        GUI.color = c;
+        GUI.DrawTexture(r, Texture2D.whiteTexture);
+        GUI.color = Color.white;
+    }
+
+    static void HudText(GUIStyle st, Rect r, string text, Color c)
+    {
+        st.normal.textColor = new Color(0f, 0f, 0f, c.a * 0.8f);
+        GUI.Label(new Rect(r.x + 1.5f, r.y + 1.5f, r.width, r.height), text, st);
+        st.normal.textColor = c;
+        GUI.Label(r, text, st);
+    }
+
     void OnGUI()
     {
-        // HUD Health Bar at Top-Left (NO numbers, purely a clean bar!)
-        float pct = Mathf.Clamp01(health / maxHealth);
-        float barWidth = 220f;
-        float barHeight = 18f;
-        float x = 25f;
-        float y = 25f;
+        if (Event.current.type != EventType.Repaint) return;
+        if (GameFeel.LetterboxAmount > 0.5f) return;   // keep cinematic shots clean
 
-        // Health Bar Outer border / Background
-        GUI.DrawTexture(new Rect(x - 2, y - 2, barWidth + 4, barHeight + 4), texBg);
-        // Health Bar Fill
-        if (pct > 0f)
+        if (!hudChecked)
         {
-            GUI.DrawTexture(new Rect(x, y, barWidth * pct, barHeight), texHealth);
+            hudChecked = true;
+            hudHealthSys = GetComponent<HealthSystem>();
+            if (hudHealthSys == null) hudHealthSys = GetComponentInChildren<HealthSystem>();
+        }
+        if (hudLabel == null)
+        {
+            hudLabel = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            hudSmall = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
         }
 
-        // Fire Charge Reload Bar (5 second cooldown - NO numbers, purely a progress bar!)
-        float firePct = 1f - Mathf.Clamp01(fireTimer / fireCooldown);
-        float fireWidth = 130f;
-        float fireHeight = 7f;
-        float fireY = y + barHeight + 8f;
+        float S = Mathf.Clamp(Screen.height / 1080f, 0.7f, 2f);
+        float x = 28f * S, y = 26f * S;
+        float barWidth = 320f * S, barHeight = 22f * S;
+        bool otherBar = hudHealthSys != null && hudHealthSys.showHealthBar;
 
-        GUI.DrawTexture(new Rect(x - 1, fireY - 1, fireWidth + 2, fireHeight + 2), texBg);
-        Texture2D fireTex = firePct >= 1f ? texFireReady : texFire;
-        if (firePct > 0f)
+        if (!otherBar)
         {
-            GUI.DrawTexture(new Rect(x, fireY, fireWidth * firePct, fireHeight), fireTex);
+            float pct = Mathf.Clamp01(health / Mathf.Max(0.01f, maxHealth));
+            if (hudHealth < 0f) { hudHealth = pct; hudTrail = pct; }
+            hudHealth = Mathf.MoveTowards(hudHealth, pct, Time.unscaledDeltaTime * 2.5f);
+            hudTrail = hudTrail > hudHealth ? Mathf.MoveTowards(hudTrail, hudHealth, Time.unscaledDeltaTime * 0.6f) : hudHealth;
+
+            hudSmall.fontSize = Mathf.RoundToInt(13f * S);
+            HudText(hudSmall, new Rect(x, y - 2f * S, 200f * S, 18f * S), "H E R O", new Color(0.85f, 0.95f, 1f, 0.95f));
+            y += 18f * S;
+
+            HudFill(new Rect(x - 3f * S, y - 3f * S, barWidth + 6f * S, barHeight + 6f * S), new Color(0f, 0f, 0f, 0.85f));
+            HudFill(new Rect(x, y, barWidth, barHeight), new Color(0.1f, 0.05f, 0.07f, 0.95f));
+            HudFill(new Rect(x, y, barWidth * hudTrail, barHeight), new Color(1f, 0.85f, 0.45f, 0.9f));
+
+            Color fill = Color.Lerp(new Color(0.85f, 0.1f, 0.15f), new Color(0.2f, 0.85f, 0.45f), hudHealth);
+            if (hudHealth < 0.3f)
+            {
+                float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 8f);
+                fill *= pulse; fill.a = 1f;
+            }
+            HudFill(new Rect(x, y, barWidth * hudHealth, barHeight), fill);
+            HudFill(new Rect(x, y, barWidth * hudHealth, barHeight * 0.42f), new Color(1f, 1f, 1f, 0.2f));
+            for (int i = 1; i < 10; i++)
+                HudFill(new Rect(x + barWidth * i / 10f, y + barHeight * 0.55f, 1f, barHeight * 0.45f), new Color(0f, 0f, 0f, 0.35f));
+            y += barHeight + 10f * S;
+        }
+        else
+        {
+            y = hudHealthSys.barPosition.y + hudHealthSys.barSize.y + 12f;
+            x = hudHealthSys.barPosition.x;
+        }
+
+        // Fire charge
+        float firePct = 1f - Mathf.Clamp01(fireTimer / fireCooldown);
+        float fireWidth = 190f * S, fireHeight = 9f * S;
+        float shakeX = fireDeniedFlash > 0f ? Mathf.Sin(Time.unscaledTime * 90f) * 4f * S * (fireDeniedFlash / 0.35f) : 0f;
+        fireDeniedFlash = Mathf.Max(0f, fireDeniedFlash - Time.unscaledDeltaTime);
+        float fx = x + shakeX;
+
+        hudSmall.fontSize = Mathf.RoundToInt(12f * S);
+        bool ready = firePct >= 1f;
+        Color labelC = ready ? new Color(1f, 0.75f, 0.35f, 1f) : new Color(1f, 1f, 1f, 0.6f);
+        HudText(hudSmall, new Rect(fx, y, 200f * S, 16f * S), ready ? "F I R E B A L L   [T]   R E A D Y" : "F I R E B A L L   [T]", labelC);
+        y += 17f * S;
+
+        HudFill(new Rect(fx - 2f * S, y - 2f * S, fireWidth + 4f * S, fireHeight + 4f * S), new Color(0f, 0f, 0f, 0.8f));
+        Color fc = ready ? new Color(1f, 0.5f, 0.08f) : new Color(0.55f, 0.27f, 0.07f);
+        if (ready) fc = Color.Lerp(fc, new Color(1f, 0.85f, 0.4f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f));
+        if (fireDeniedFlash > 0f) fc = Color.Lerp(fc, Color.red, 0.6f);
+        HudFill(new Rect(fx, y, fireWidth * firePct, fireHeight), fc);
+
+        // Controls hint for the first seconds of a level
+        float t = Time.timeSinceLevelLoad;
+        if (t < 12f)
+        {
+            float a = Mathf.Clamp01((t - 1f) / 0.8f) * Mathf.Clamp01((12f - t) / 1.5f);
+            if (a > 0.01f)
+            {
+                var hint = new GUIStyle(hudSmall) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(15f * S) };
+                float hy = Screen.height - 54f * S;
+                HudFill(new Rect(0, hy - 8f * S, Screen.width, 40f * S), new Color(0f, 0f, 0f, 0.35f * a));
+                HudText(hint, new Rect(0, hy, Screen.width, 24f * S),
+                    "WASD  move     SHIFT  sprint     SPACE  jump     LMB  attack     RMB  combo     T  fireball     Q  teleport     ESC  pause",
+                    new Color(1f, 1f, 1f, 0.85f * a));
+            }
         }
 
         // If player is dead, show defeat banner
         if (isDead)
         {
-            GUIStyle deadStyle = new GUIStyle(GUI.skin.label);
-            deadStyle.fontSize = 32;
-            deadStyle.fontStyle = FontStyle.Bold;
-            deadStyle.alignment = TextAnchor.MiddleCenter;
-            deadStyle.normal.textColor = new Color(0.95f, 0.2f, 0.2f, 1f);
-
-            GUI.Label(new Rect(0, Screen.height * 0.4f, Screen.width, 50), "YOU DIED", deadStyle);
-
-            GUIStyle restartStyle = new GUIStyle(GUI.skin.label);
-            restartStyle.fontSize = 18;
-            restartStyle.alignment = TextAnchor.MiddleCenter;
-            restartStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(0, Screen.height * 0.4f + 50, Screen.width, 30), "Press SPACE or R to Restart", restartStyle);
+            if (deadStyle == null)
+            {
+                deadStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                restartStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
+            }
+            HudFill(new Rect(0, Screen.height * 0.36f, Screen.width, Screen.height * 0.2f), new Color(0f, 0f, 0f, 0.55f));
+            deadStyle.fontSize = Mathf.RoundToInt(Screen.height * 0.08f);
+            HudText(deadStyle, new Rect(0, Screen.height * 0.37f, Screen.width, Screen.height * 0.12f), "Y O U   D I E D", new Color(0.9f, 0.12f, 0.12f, 1f));
+            restartStyle.fontSize = Mathf.RoundToInt(Screen.height * 0.022f);
+            HudText(restartStyle, new Rect(0, Screen.height * 0.49f, Screen.width, Screen.height * 0.05f), "press SPACE or R to rise again", new Color(1f, 1f, 1f, 0.8f));
         }
     }
 }

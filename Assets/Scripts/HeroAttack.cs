@@ -41,6 +41,7 @@ public class HeroAttack : MonoBehaviour
 
     void Update()
     {
+        if (GameFeel.Paused) return;
         bool pressed = Input.GetMouseButtonDown(mouseButton) || Input.GetKeyDown(alternateKey);
         if (pressed && Time.time >= nextAttackTime)
         {

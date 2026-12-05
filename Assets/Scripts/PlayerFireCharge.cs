@@ -87,7 +87,8 @@ public class PlayerFireCharge : MonoBehaviour
         fireObj.transform.position = origin;
         fireObj.transform.localScale = Vector3.one * 0.65f;
 
-        Shader sh = Shader.Find("Standard");
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");   // "Standard" renders pink under URP
+        if (sh == null) sh = Shader.Find("Standard");
         Color fireColor = new Color(1f, 0.35f, 0.05f);
 
         var rend = fireObj.GetComponent<Renderer>();

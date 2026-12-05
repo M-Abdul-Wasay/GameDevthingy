@@ -50,6 +50,19 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
+    void Start()
+    {
+        if (isBoss) GameFeel.RegisterBoss(transform, BossName());
+    }
+
+    public string BossName()
+    {
+        if (!string.IsNullOrEmpty(displayName)) return displayName;
+        var ai = GetComponentInParent<BossAI>();
+        if (ai != null && !string.IsNullOrEmpty(ai.bossName)) return ai.bossName;
+        return name.Replace("(Clone)", "").Trim();
+    }
+
     // Used by HeroAttack when it adds this to skeletons at runtime
     public void Setup(float hp, bool boss, float radius, float removeAfter, bool hideUntilHit)
     {
@@ -79,12 +92,18 @@ public class EnemyHealth : MonoBehaviour
     {
         if (IsDead) return;
 
+        float before = CurrentHealth;
         CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
         damaged = true;
         hitFlash = 0.15f;
         lastHitTime = Time.time;
 
-        if (CurrentHealth <= 0f) Die();
+        bool kill = CurrentHealth <= 0f;
+        // huge "instant kill" numbers (e.g. 99999 when the boss dies) show as the real damage done
+        if (amount < 5000f || before > 0f)
+            GameFeel.Hit(transform, GameFeel.BodyPoint(transform), Mathf.Min(amount, before), kill, isBoss);
+
+        if (kill) Die();
     }
 
     void Die()
@@ -94,7 +113,7 @@ public class EnemyHealth : MonoBehaviour
         // Stop EVERYTHING that could make it follow or cast: scripts, coroutines, invokes, agent, physics
         foreach (var mb in GetComponentsInChildren<MonoBehaviour>(true))
         {
-            if (mb == this || mb is ProceduralMotion) continue;
+            if (mb == this || mb is ProceduralMotion || mb is HitReact) continue;
             mb.StopAllCoroutines();
             mb.CancelInvoke();
             mb.enabled = false;
@@ -135,6 +154,7 @@ public class EnemyHealth : MonoBehaviour
         // Boss dies -> its summoned skeletons die too
         if (isBoss)
         {
+            GameFeel.BossDefeated(transform);
             foreach (var e in new List<EnemyHealth>(All))
                 if (e != null && e != this && !e.isBoss) e.TakeDamage(99999f);
         }
@@ -260,7 +280,7 @@ public class EnemyHealth : MonoBehaviour
                 numStyle.fontStyle = FontStyle.Bold;
             }
 
-            string nm = string.IsNullOrEmpty(displayName) ? name.Replace("(Clone)", "").Trim() : displayName;
+            string nm = BossName();
             nameStyle.fontSize = Mathf.RoundToInt(15f * scale);
             Label(nameStyle, new Rect(x - 60f, y - 24f * scale, w + 120f, 22f * scale), nm.ToUpper(), Color.white);
 

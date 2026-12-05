@@ -74,6 +74,10 @@ public class ArcherAI : MonoBehaviour
         {
             activeMinions.Add(this);
         }
+        else
+        {
+            GameFeel.RegisterBoss(transform, characterName);
+        }
     }
 
     void OnDestroy()
@@ -234,6 +238,10 @@ public class ArcherAI : MonoBehaviour
             minion.name = $"ArcherMinion_{i + 1}";
             minion.transform.localScale = Vector3.one * 1.0f; // Player sized minion
 
+            // the clone copies the boss's own floating bar: remove it (the minion builds its own)
+            Transform copiedBar = minion.transform.Find("ArcherHPBar");
+            if (copiedBar != null) Destroy(copiedBar.gameObject);
+
             ArcherAI minionAI = minion.GetComponent<ArcherAI>();
             if (minionAI != null)
             {
@@ -251,8 +259,9 @@ public class ArcherAI : MonoBehaviour
     {
         if (isDead) return;
 
+        float before = currentHealth;
         currentHealth -= amount;
-        Debug.Log($"{characterName} took {amount} dmg! Remaining HP: {currentHealth}");
+        GameFeel.Hit(transform, GameFeel.BodyPoint(transform), Mathf.Min(amount, before), currentHealth <= 0f, isBoss);
 
         if (currentHealth <= 0f)
         {
@@ -264,11 +273,17 @@ public class ArcherAI : MonoBehaviour
     void Die()
     {
         isDead = true;
-        if (anim != null)
+        bool hasDie = false;
+        if (anim != null && anim.runtimeAnimatorController != null)
         {
-            anim.SetBool("isWalking", false);
-            anim.SetTrigger("Die");
+            foreach (var p in anim.parameters)
+            {
+                if (p.name == "isWalking" && p.type == AnimatorControllerParameterType.Bool) anim.SetBool("isWalking", false);
+                if (p.name == "Die" && p.type == AnimatorControllerParameterType.Trigger) hasDie = true;
+            }
+            if (hasDie) anim.SetTrigger("Die");
         }
+        if (!hasDie) StartCoroutine(FallOver());   // no death animation: topple over instead of standing
 
         // Disable colliders
         Collider[] cols = GetComponentsInChildren<Collider>();
@@ -279,10 +294,32 @@ public class ArcherAI : MonoBehaviour
         if (isBoss)
         {
             Debug.Log("Archer Boss Defeated! Level 2 Complete!");
+            GameFeel.BossDefeated(transform);
             GameManager.Instance?.DefeatBoss();
         }
 
         Destroy(gameObject, 6f);
+    }
+
+    IEnumerator FallOver()
+    {
+        if (anim != null) anim.speed = 0.2f;
+        Quaternion start = transform.rotation;
+        Quaternion end = start * Quaternion.Euler(-88f, 0f, 0f);
+        Vector3 startPos = transform.position;
+        float t = 0f;
+        while (t < 1f)
+        {
+            t += Time.deltaTime / 0.9f;
+            float k = Mathf.Clamp01(t);
+            k = k * k * (3f - 2f * k);
+            float bounce = t > 1f ? 0f : Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI) * 0.15f;
+            transform.rotation = Quaternion.Slerp(start, end, k);
+            transform.position = startPos + Vector3.up * bounce;
+            yield return null;
+        }
+        GameFeel.Dust(startPos + transform.up * 1.2f, 1.2f);
+        GameFeel.Shake(0.2f);
     }
 
     void CreateHealthBar()

@@ -83,7 +83,7 @@ public class ShadowTeleport : MonoBehaviour
         vignette = Mathf.MoveTowards(vignette, vignetteTarget, Time.deltaTime * 3f);
         flash = Mathf.MoveTowards(flash, 0f, Time.deltaTime * 2.5f);
 
-        if (!IsTeleporting && Time.time >= nextTime && Input.GetKeyDown(teleportKey))
+        if (!GameFeel.Paused && !IsTeleporting && Time.time >= nextTime && Input.GetKeyDown(teleportKey))
             StartCoroutine(DoTeleport());
     }
 

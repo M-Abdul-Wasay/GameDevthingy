@@ -95,7 +95,8 @@ public class ArrowProjectile : MonoBehaviour
         tip.transform.localPosition = new Vector3(0f, 0f, isBoss ? 0.7f : 0.45f);
         tip.transform.localScale = isBoss ? new Vector3(0.2f, 0.2f, 0.35f) : new Vector3(0.12f, 0.12f, 0.22f);
 
-        Shader sh = Shader.Find("Standard");
+        Shader sh = Shader.Find("Universal Render Pipeline/Lit");   // "Standard" renders pink under URP
+        if (sh == null) sh = Shader.Find("Standard");
         Color shaftColor = new Color(0.35f, 0.22f, 0.15f);
         Color tipColor = isBoss ? new Color(0.95f, 0.15f, 0.25f) : new Color(0.9f, 0.75f, 0.2f);
 

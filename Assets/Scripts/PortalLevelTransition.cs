@@ -47,7 +47,8 @@ public class PortalLevelTransition : MonoBehaviour
         if (isTransitioning) return;
         isTransitioning = true;
         Debug.Log("[Portal] Entering Portal! Loading level: " + targetSceneName);
-        SceneManager.LoadScene(targetSceneName);
+        GameFeel.Flash(new Color(0.6f, 0.4f, 1f), 0.5f, 1.5f);
+        GameFeel.LoadScene(targetSceneName);
     }
 
     private void FindPlayer()
