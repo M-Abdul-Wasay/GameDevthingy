@@ -66,6 +66,13 @@ public class ColossusBoss : MonoBehaviour
     public float ballHitRadius = 1.1f;
     public float ballSplashRadius = 2.5f;
     public Transform muzzle;                // optional: drag a hand/chest bone here
+
+    [Header("Authored animation (Punch / Jump / Throw / Die triggers)")]
+    public bool authoredAnimation = false;  // the clips move the body: no procedural body offsets
+    public Transform rightHand, leftHand;
+    public float punchRange = 6f;           // closer than this: a hook + uppercut combo instead of the ranged attacks
+    public float punchDamage = 18f;
+    public float punchReach = 7f;
     public float muzzleHeight = 3f;         // used when no muzzle is set
 
     [Header("Look")]
@@ -284,8 +291,9 @@ public class ColossusBoss : MonoBehaviour
     {
         if (health != null && health.IsDead) return;
 
-        // ---- body pose
-        if (parts.Length > 0)
+        // ---- body pose (with authored clips only the jump's lift is added)
+        if (authoredAnimation && !airborne) { if (applied) { for (int i = 0; i < parts.Length; i++) { parts[i].localPosition = prePos[i]; parts[i].localRotation = preRot[i]; } applied = false; } }
+        else if (parts.Length > 0)
         {
             Vector3 tp;
             float pitch, yaw, roll;
@@ -362,10 +370,46 @@ public class ColossusBoss : MonoBehaviour
             bool canJump = dist >= jumpMinDistance && dist <= jumpMaxDistance;
 
             busy = true;
-            if (canJump && Random.value <= jumpChance) yield return JumpSlam();
+            if (authoredAnimation && dist <= punchRange) yield return Punches();
+            else if (canJump && Random.value <= jumpChance) yield return JumpSlam();
             else yield return LavaBalls();
             busy = false;
         }
+    }
+
+    // ------------------------------------------------------------------ PUNCHES (authored clip: hook at 0.45 s, uppercut at 1.05 s)
+
+    void Trigger(string name)
+    {
+        if (anim == null || !authoredAnimation) return;
+        foreach (var p in anim.parameters) if (p.name == name) { anim.SetTrigger(name); return; }
+    }
+
+    IEnumerator Punches()
+    {
+        Trigger("Punch");
+        float[] hits = { 0.45f, 1.05f };
+        Transform[] fists = { rightHand, leftHand };
+        float t0 = Time.time;
+        for (int i = 0; i < hits.Length; i++)
+        {
+            while (Time.time - t0 < hits[i])
+            {
+                if (target != null)
+                {
+                    Vector3 f = target.position - transform.position; f.y = 0f;
+                    if (f.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(f), 1f - Mathf.Exp(-8f * Time.deltaTime));
+                }
+                yield return null;
+            }
+            Vector3 fist = fists[i] != null ? fists[i].position : transform.position + transform.forward * 2f + Vector3.up * 2f;
+            Shake(i == 0 ? 0.25f : 0.35f, 0.25f);
+            StartCoroutine(LightFlash(fist, lavaColor, 5f, 8f));
+            Burst(fist, lavaColor, 25, 7f, 0.3f, 0.6f, 0.3f, 0.5f, true, false);
+            if (target != null && FlatDistance(target.position, transform.position) <= punchReach)
+                BossDamage.Hero(target, punchDamage);
+        }
+        while (Time.time - t0 < 1.75f) yield return null;
     }
 
     // ------------------------------------------------------------------ JUMP SLAM
@@ -382,6 +426,7 @@ public class ColossusBoss : MonoBehaviour
         GameObject marker = MakeDisc(land + Vector3.up * 0.06f, slamRadius * 2f, new Color(1f, 0.15f, 0.05f, 0.6f), 8f);
 
         // 1. crouch
+        Trigger("Jump");
         poseOverride = true;
         float t = 0f;
         while (t < 1f)
@@ -504,6 +549,7 @@ public class ColossusBoss : MonoBehaviour
 
     IEnumerator LavaBalls()
     {
+        Trigger("Throw");
         poseOverride = true;
 
         // rear back, glowing
@@ -522,6 +568,7 @@ public class ColossusBoss : MonoBehaviour
         for (int i = 0; i < ballCount; i++)
         {
             float yaw = ballCount > 1 ? Mathf.Lerp(-ballSpread, ballSpread, i / (float)(ballCount - 1)) : 0f;
+            if (authoredAnimation && rightHand != null && leftHand != null) muzzle = i % 2 == 0 ? rightHand : leftHand;
             FireBall(yaw);
 
             // recoil, then ease back

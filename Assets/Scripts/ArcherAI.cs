@@ -196,6 +196,15 @@ public class ArcherAI : MonoBehaviour
         isAttacking = true;
         if (anim != null) anim.SetTrigger("Attack");
 
+        var bow = GetComponent<BowRig>();
+        if (bow != null && bow.enabled)
+        {
+            // the animation nocks, draws, anchors and looses; BowRig calls LooseArrow on the release frame
+            yield return new WaitForSeconds(1.9f);
+            isAttacking = false;
+            yield break;
+        }
+
         // Wait for release frame
         yield return new WaitForSeconds(0.4f);
 
@@ -208,6 +217,17 @@ public class ArcherAI : MonoBehaviour
 
         yield return new WaitForSeconds(0.6f);
         isAttacking = false;
+    }
+
+    // called by BowRig on the release frame, with the pose of the arrow on the string
+    public void LooseArrow(Vector3 pos, Quaternion rot)
+    {
+        if (isDead) return;
+        var bow = GetComponent<BowRig>();
+        float len = bow != null ? bow.arrowLength * transform.lossyScale.x : 0.8f;
+        Vector3 aim = playerTransform != null ? playerTransform.position + Vector3.up * 0.9f : pos + rot * Vector3.forward * 10f;
+        ArrowProjectile.Loose(pos, rot, aim, len, arrowSpeed * (isBoss ? 1.6f : 1.3f), arrowDamage, isBoss, bow != null ? bow.glowColor : Color.magenta);
+        GameFeel.Shake(isBoss ? 0.08f : 0.03f);
     }
 
     void CheckBossSpawns()
@@ -268,11 +288,18 @@ public class ArcherAI : MonoBehaviour
             currentHealth = 0f;
             Die();
         }
+        else if (anim != null && !isAttacking)
+        {
+            // flinch (only when not mid-draw: a good archer finishes the shot)
+            foreach (var p in anim.parameters)
+                if (p.name == "Hit" && p.type == AnimatorControllerParameterType.Trigger) { anim.SetTrigger("Hit"); break; }
+        }
     }
 
     void Die()
     {
         isDead = true;
+        var bowRig = GetComponent<BowRig>(); if (bowRig != null) bowRig.Cancel();
         bool hasDie = false;
         if (anim != null && anim.runtimeAnimatorController != null)
         {

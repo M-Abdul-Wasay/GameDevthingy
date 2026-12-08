@@ -29,11 +29,33 @@ public class ArrowProjectile : MonoBehaviour
         initialized = true;
     }
 
+    bool stuck;
+    public float length = 0.8f;
+
+    // fly along a direction already set (arrow loosed from a bow)
+    public void Launch(Vector3 dir, float projectileSpeed, float projectileDamage, bool isBoss)
+    {
+        speed = projectileSpeed; damage = projectileDamage; isBossArrow = isBoss;
+        moveDir = dir.normalized;
+        transform.rotation = Quaternion.LookRotation(moveDir);
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        if (p != null) playerTarget = p.transform;
+        initialized = true;
+    }
+
     void Update()
     {
-        if (!initialized) return;
+        if (!initialized || stuck) return;
 
-        transform.position += moveDir * speed * Time.deltaTime;
+        Vector3 step = moveDir * speed * Time.deltaTime;
+        // stick into whatever it meets that is not an archer or the hero
+        if (Physics.Raycast(transform.position, moveDir, out RaycastHit hit, step.magnitude + length * 0.5f, ~0, QueryTriggerInteraction.Ignore)
+            && hit.collider.GetComponentInParent<ArcherAI>() == null && hit.collider.GetComponentInParent<ShadowHeroController>() == null)
+        {
+            Stick(hit);
+            return;
+        }
+        transform.position += step;
         lifetime -= Time.deltaTime;
         if (lifetime <= 0f)
         {
@@ -55,6 +77,97 @@ public class ArrowProjectile : MonoBehaviour
                 Destroy(gameObject);
             }
         }
+    }
+
+    void Stick(RaycastHit hit)
+    {
+        stuck = true;
+        // bury the head a little and leave the shaft quivering
+        transform.position = hit.point - moveDir * length * 0.32f;
+        transform.SetParent(hit.collider.transform, true);
+        var trail = GetComponent<TrailRenderer>(); if (trail != null) trail.emitting = false;
+        GameFeel.Dust(hit.point, 0.35f);
+        StartCoroutine(Quiver());
+        Destroy(gameObject, 4f);
+    }
+
+    System.Collections.IEnumerator Quiver()
+    {
+        Quaternion baseRot = transform.rotation;
+        for (float t = 0f; t < 0.45f; t += Time.deltaTime)
+        {
+            float a = Mathf.Sin(t * 60f) * 6f * Mathf.Exp(-t * 9f);
+            transform.rotation = baseRot * Quaternion.Euler(a, a * 0.5f, 0f);
+            yield return null;
+        }
+        transform.rotation = baseRot;
+    }
+
+    // a proper arrow: wooden shaft, broadhead, three fletching vanes and a nock; length along +z, centred
+    public static GameObject BuildArrowModel(float length, bool shadow, Color glow)
+    {
+        var root = new GameObject("Arrow");
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit"); if (lit == null) lit = Shader.Find("Standard");
+        Material Mat(Color c, Color e, float smooth)
+        {
+            var m = new Material(lit) { color = c };
+            m.SetFloat("_Smoothness", smooth);
+            if (e.maxColorComponent > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", e); }
+            return m;
+        }
+        GameObject Part(PrimitiveType type, Vector3 pos, Vector3 scale, Quaternion rot, Material m)
+        {
+            var g = GameObject.CreatePrimitive(type);
+            Object.Destroy(g.GetComponent<Collider>());
+            g.transform.SetParent(root.transform, false);
+            g.transform.localPosition = pos * length; g.transform.localScale = scale * length; g.transform.localRotation = rot;
+            var r = g.GetComponent<Renderer>(); r.sharedMaterial = m; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return g;
+        }
+        var wood = Mat(shadow ? new Color(0.16f, 0.1f, 0.14f) : new Color(0.42f, 0.27f, 0.16f), Color.black, 0.35f);
+        var steel = Mat(shadow ? new Color(0.22f, 0.12f, 0.3f) : new Color(0.7f, 0.7f, 0.72f), shadow ? glow * 2.2f : Color.black, 0.85f);
+        var feather = Mat(shadow ? new Color(0.3f, 0.06f, 0.42f) : new Color(0.85f, 0.85f, 0.8f), shadow ? glow * 0.6f : Color.black, 0.2f);
+
+        Part(PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.016f, 0.47f, 0.016f), Quaternion.Euler(90, 0, 0), wood);
+        // broadhead: two crossed flat diamonds
+        Part(PrimitiveType.Cube, new Vector3(0, 0, 0.5f), new Vector3(0.05f, 0.004f, 0.05f), Quaternion.Euler(0, 45, 0), steel);
+        Part(PrimitiveType.Cube, new Vector3(0, 0, 0.5f), new Vector3(0.004f, 0.05f, 0.05f), Quaternion.Euler(0, 0, 0) * Quaternion.AngleAxis(45, Vector3.right), steel);
+        Part(PrimitiveType.Cylinder, new Vector3(0, 0, 0.47f), new Vector3(0.024f, 0.012f, 0.024f), Quaternion.Euler(90, 0, 0), steel);
+        // fletching
+        for (int i = 0; i < 3; i++)
+        {
+            var q = Quaternion.AngleAxis(i * 120f, Vector3.forward);
+            Part(PrimitiveType.Cube, new Vector3(0, 0, -0.38f) + q * new Vector3(0, 0.022f, 0), new Vector3(0.003f, 0.034f, 0.14f), q, feather);
+        }
+        Part(PrimitiveType.Cube, new Vector3(0, 0, -0.495f), new Vector3(0.022f, 0.022f, 0.02f), Quaternion.identity, steel);
+        return root;
+    }
+
+    // loose an arrow from an exact pose (BowRig nocked arrow)
+    public static GameObject Loose(Vector3 pos, Quaternion rot, Vector3 aimPoint, float length, float speed, float damage, bool isBoss, Color glow)
+    {
+        var arrowObj = BuildArrowModel(length, true, glow);
+        arrowObj.name = isBoss ? "BossArrow" : "ArcherArrow";
+        arrowObj.transform.SetPositionAndRotation(pos, rot);
+        TrailRenderer trail = arrowObj.AddComponent<TrailRenderer>();
+        trail.time = 0.22f;
+        trail.startWidth = length * 0.05f;
+        trail.endWidth = 0f;
+        trail.minVertexDistance = 0.05f;
+        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        Shader spriteSh = Shader.Find("Sprites/Default");
+        trail.material = new Material(spriteSh);
+        trail.colorGradient = new Gradient
+        {
+            colorKeys = new[] { new GradientColorKey(Color.Lerp(glow, Color.white, 0.4f), 0f), new GradientColorKey(glow, 1f) },
+            alphaKeys = new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0f, 1f) }
+        };
+        var proj = arrowObj.AddComponent<ArrowProjectile>();
+        proj.length = length;
+        proj.hitRadius = Mathf.Max(0.9f, length * 0.3f);
+        Vector3 dir = aimPoint - pos;
+        proj.Launch(dir.sqrMagnitude > 0.01f ? dir : rot * Vector3.forward, speed, damage, isBoss);
+        return arrowObj;
     }
 
     void SpawnImpactEffect()
